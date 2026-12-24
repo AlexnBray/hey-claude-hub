@@ -13,7 +13,7 @@ GAINS=1,5,20              # listen at several volumes, for near and far voices
 
 JARVIS=re.compile(r"\b(?:(?:hey|hay|hi|hello|okay|ok|a)\W+)?(?:jarvis|jarvy|jarvus|javis|jervis|travis's|jarves|charvis|garvis|jobbers?|jarbis|jarvas)\b[\s,.!?:-]*",re.I)
 # When the small detector has already heard the phrase, "hey" and any word starting like "Claude" will do
-LOOSE=re.compile(r"\b(?:hey|hay|hate|hake|a)\W+(?!google|goo|chloe|claire|can\b|could|come|kids|guys|girls?\b|good|close|check|call\b|get|go\b|give|cut|cat|christ|question)(?:[ckgq]\w+|lord|laud)\b[\s,.!?:-]*",re.I)
+LOOSE=re.compile(r"\b(?:hey|hay|hate|hake)\W+(?!google|goo|chloe|claire|can\b|could|come|kids|guys|girls?\b|good|close|check|call\b|get|go\b|give|cut|cat|christ|question)(?:[ckgq]\w+|lord|laud)\b[\s,.!?:-]*",re.I)
 taught=[None,0]          # the user's own versions, from "voice.py teach"
 
 def learned(models):
@@ -33,6 +33,18 @@ def question(text,loose=False):
         if m:
             return text[m.end():].strip()
     return None
+
+LIKE=re.compile(r"\b(?:jarvis|cl[aeou]\w*|lord|cord|court|chord)\b",re.I)     # words in an answer that could wake it
+
+def interrupts(text,answer):
+    """Whether this is someone talking over the answer, rather than the answer itself coming back through the mic."""
+    said=set(re.findall(r"\w+",answer.lower()))
+    for r in (WAKE,JARVIS,taught[0]):
+        for m in r.finditer(text) if r else ():
+            w=re.findall(r"\w+",m[0].lower())
+            if len(w)>1 and w[-1] not in said:
+                return True
+    return False
 
 def sentences(text):
     """Split an answer into pieces, so the first can be spoken while the rest is prepared."""
@@ -104,10 +116,11 @@ class Ears:
         self.asr.decode_stream(s)
         return s.result.text.strip()
 
-    def listen(self,blocks,on_wake,on_question,on_cancel,note=lambda *a:None,on_voice=lambda on:None):
+    def listen(self,blocks,on_wake,on_question,on_cancel,note=lambda *a:None,answer=lambda:None):
         """Run over 0.1 s blocks of sound until "Hey Claude", then collect the question.
         Two checks listen for the phrase: a small detector that always runs, and
-        speech-to-text on the first moments of each sentence. That text is thrown away."""
+        speech-to-text on the first moments of each sentence. That text is thrown away.
+        answer() gives the words being spoken by the Hub, if any. Then only a clear phrase counts."""
         recent=collections.deque(maxlen=25)      # the last 2.5 s, to include the phrase itself
         clean=HighPass()
         def streams():
@@ -131,27 +144,34 @@ class Ears:
                 still=0 if talking else still+1
                 burst=burst+1 if burst or talking else 0
                 peak=max(peak,level) if burst else 0
-                if burst==2:
-                    on_voice(True)
                 # Check while someone is talking, and once more when they pause
-                if not hit and (burst in (6,8,10,12,15,18,22,28,36) or (still==5 and burst>=8)):
+                own=answer()
+                if hit and own is not None and LIKE.search(own):     # it may have heard the answer, so read the words
+                    hit=interrupts(self.text(np.concatenate(recent)),own)
+                    if not hit:
+                        st=streams()
+                    how="over the answer"
+                else:
+                    how="detector"
+                if not hit and (burst in (6,8,10,12,15,18,22,28,36) or (still==5 and burst>=8) or (own is not None and burst>36 and burst%10==0)):
                     t=self.text(np.concatenate(list(recent)[-burst-4:]))   # just this sentence, so it's quick
                     learned(self.models)
-                    hit=sure=question(t) is not None
+                    hit=sure=question(t) is not None if own is None else interrupts(t,own)
+                    how="words" if own is None else "over the answer"
                     m=re.match(r"\W*(hey|hay|hi|okay|ok)\W+(\w+)",t,re.I)
-                    if m and not hit:
+                    if own is not None:
+                        pass                         # the Hub's own words aren't worth logging
+                    elif m and not hit:
                         note("nearly heard the wake phrase:",m[1],m[2])
                     elif still==5 and not hit:
                         note("speech heard, no wake phrase, level %.4f over %.4f"%(peak,floor))
                 if still>=5:
-                    if burst:
-                        on_voice(False)
                     burst=0
                 if hit:
+                    note("woke by",how)
                     heard,n,quiet,voice,top=list(recent),0,0,0,3*floor
                     loud=max(max(abs(x).max() for x in heard),.005)
                     self.vad.reset()
-                    on_voice(False)
                     on_wake()
                 continue
             heard.append(b)

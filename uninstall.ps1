@@ -10,5 +10,7 @@ if(Test-Path $f){
         [IO.File]::WriteAllText($f,($j|ConvertTo-Json -Depth 20))
     }
 }
-Write-Host "Removed. If you added the firewall rule, delete it from an admin PowerShell:"
-Write-Host '  Remove-NetFirewallRule -DisplayName "Claude Hub"'
+Write-Host "Removed. To delete the firewall rules too, run this in an admin PowerShell:"
+Write-Host '  Remove-NetFirewallRule -DisplayName "Claude Hub","Claude Hub Voice"'
+$d=Join-Path $env:LOCALAPPDATA "claude-hub-voice"
+if(Test-Path $d){Write-Host "Your voice keys, settings and speech models are still in $d. Delete that folder if you do not want them."}

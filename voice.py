@@ -34,7 +34,7 @@ SYSTEM=("You play a character, given in brackets before each question. Stay in i
  "Earlier turns may be included so you can follow on from them. "
  "You have no live data such as news or weather. If a question needs it, say so briefly."+actions.PROMPT)
 
-state={"id":0,"q":"","a":"","done":False,"listen":False,"hear":False,"say":0,"n":0,"all":True,"tok":0,"took":0,"boot":int(time.time())}
+state={"id":0,"q":"","a":"","done":False,"listen":False,"say":0,"n":0,"all":True,"tok":0,"took":0,"boot":int(time.time())}
 clips=[]    # the current answer as speech, in pieces
 ears=None
 lock=threading.Lock()
@@ -42,6 +42,7 @@ past=[]     # recent questions and answers, forgotten after 30 quiet minutes
 asked=0
 seen=0      # last time the Hub's page checked in
 hub=""
+talking=0   # when the Hub should finish the piece it is speaking
 
 # Added to the end of hub.py's page
 OVERLAY="""<style>
@@ -56,18 +57,14 @@ OVERLAY="""<style>
 #askb.still #askv{animation:none;background:none;color:#999}
 #askd{color:#999;font-size:.62em}
 @keyframes askm{from{background-position:120% 0}to{background-position:-20% 0}}
-#askh{position:fixed;z-index:8;right:3vw;bottom:3vh;display:flex;align-items:center;gap:1.2vw;padding:1.6vh 2vw;border-radius:9vh;background:#30302e;color:#d77757;font-size:4vh;opacity:0;transition:opacity .4s;pointer-events:none}
-#askh.on{opacity:1;transition:none}
-#askh i{width:2.4vh;height:2.4vh;border-radius:50%;background:#d77757;animation:askp .7s ease-in-out infinite alternate}
-@keyframes askp{to{transform:scale(.45)}}
-#asks{position:fixed;z-index:8;left:0;right:0;bottom:0;padding:2vh;text-align:center;font-size:5vh;font-weight:700;background:#d77757;color:#141413;pointer-events:none}
+#asks{position:fixed;z-index:9;left:0;right:0;bottom:0;padding:2vh;text-align:center;font-size:5vh;font-weight:700;background:#d77757;color:#141413;pointer-events:none}
 #asks:empty{display:none}
 #aska{line-height:1.3;white-space:pre-wrap}
 </style>
-<div id=ask><div id=askq></div><div id=askw><div id=aska></div></div><div id=askt></div><div id=askb><svg viewBox='-10 -10 20 20'></svg><span id=askv></span><span id=askd></span></div></div><div id=askh><i></i>Hearing you</div><div id=asks></div>
+<div id=ask><div id=askq></div><div id=askw><div id=aska></div></div><div id=askt></div><div id=askb><svg viewBox='-10 -10 20 20'></svg><span id=askv></span><span id=askd></span></div></div><div id=asks></div>
 <script>(()=>{
 const E=i=>document.getElementById(i),au=new Audio()
-let shown='',spoke=null,leave=0,busy=false,boot=0,lis=false,next=0,s={n:0,all:true},on=false,tapped=false,fail=false
+let shown='',spoke=null,leave=0,busy=false,boot=0,lis=false,next=0,s={n:0,all:true},on=false,tapped=false,fails=0
 function fit(){let s=9;do{E('aska').style.fontSize=s+'vh';s-=.25}while(s>=3&&E('aska').scrollHeight>E('askw').clientHeight)}
 const report=m=>fetch('/report?'+encodeURIComponent(m)).catch(()=>{})
 const hide=()=>{E('ask').style.display='none';leave=0;on=false;next=1e9;au.pause()}
@@ -115,13 +112,14 @@ setInterval(spin,120)
 function open(q,a){E('ask').style.display='flex';if(q!=E('askq').textContent)E('askt').textContent='';E('askq').textContent=q;E('aska').textContent=a;fit()}
 async function poll(){
  if(busy)return
- busy=true;fail=false
+ busy=true
  try{
   s=await(await fetch('/state?VERSION.'+(s.sig||''))).json()
+  if(fails>2)E('asks').textContent=''
+  fails=0
   let k=s.id+'/'+s.done+'/'+s.a.length
   if(boot&&s.boot!=boot)return location.reload()
   boot=s.boot
-  E('askh').className=s.hear&&!s.listen&&E('ask').style.display!='flex'?'on':''
   E('asks').textContent=tapped?'':'Tap once to turn on sound'
   if(spoke==null){let old=s.done&&s.age>90;spoke=old?s.say:0;if(old)shown=k}   // don't repeat an old answer after a reload
   if(s.listen){if(!lis){hide();lis=true;open('','');work('listen')}}
@@ -135,14 +133,14 @@ async function poll(){
    if(s.say&&s.say!=spoke){spoke=s.say;next=0;on=false}
    play()
   }
- }catch(e){fail=true}
+ }catch(e){if(++fails>2)E('asks').textContent="Can't reach the PC. Check its Wi-Fi"}
  busy=false
  if(leave&&Date.now()>leave&&!on&&(next>=s.n&&s.all))hide()
 }
 E('ask').onclick=()=>{if(E('askt').textContent){next=0;on=false;play()}else hide()}
 report('page loaded, version VERSION')
 for(let n of ['pointerup','touchend','click'])addEventListener(n,()=>{if(!tapped){tapped=true;E('asks').textContent='';report('tapped')}},true)
-;(async()=>{for(;;){await poll();await new Promise(r=>setTimeout(r,fail?1000:40))}})()
+;(async()=>{for(;;){await poll();await new Promise(r=>setTimeout(r,fails?1000:40))}})()
 })()</script>"""
 
 def log(*a):
@@ -157,7 +155,7 @@ def log(*a):
 
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
-        global seen
+        global seen,talking
         # Only the Hub and this PC may read questions and answers
         if self.client_address[0] not in (hub,"127.0.0.1"):
             self.send_error(403)
@@ -187,6 +185,7 @@ class H(BaseHTTPRequestHandler):
                 self.send_error(404)
                 return
             b,c=clips[int(k)],"audio/wav"
+            talking=time.time()+(len(b)-44)/2/int.from_bytes(b[24:28],"little")+1
         elif p=="/report":
             log("Hub:",ascii(urllib.parse.unquote(arg))[:200])
             b,c=b"","text/plain"
@@ -219,10 +218,27 @@ def ip():
     s.close()
     return a
 
-def catt(*a):
+def find(name):
+    """The Hub's IP address from its name or address, or "" if it can't be found."""
+    try:
+        return socket.gethostbyname(name)
+    except (OSError,UnicodeError):
+        pass
+    try:
+        for l in catt("scan",out=True).splitlines():      # "IP - name - maker and model"
+            i,_,rest=l.partition(" - ")
+            if rest.rpartition(" - ")[0].strip().lower()==name.strip().lower():
+                return i.strip()
+    except (OSError,subprocess.SubprocessError):
+        pass
+    return ""
+
+def catt(*a,out=False):
     exe=str(Path(sys.base_prefix)/"python.exe") if os.name=="nt" else sys.executable   # where catt is installed
-    r=subprocess.run([exe,"-m","catt.cli","-d",hub,*a],capture_output=True,text=True,
-        errors="replace",creationflags=NW,stdin=subprocess.DEVNULL,timeout=45)
+    r=subprocess.run([exe,"-m","catt.cli",*(["-d",hub] if hub else []),*a],capture_output=True,text=True,
+        encoding="utf-8",errors="replace",env=dict(os.environ,PYTHONIOENCODING="utf-8"),creationflags=NW,stdin=subprocess.DEVNULL,timeout=45)
+    if out:
+        return r.stdout
     return "" if r.returncode==0 else (r.stderr or r.stdout).strip() or f"exit {r.returncode}"
 
 def show():
@@ -500,15 +516,20 @@ def hear():
     if os.name=="nt":   # above normal priority, so busy apps don't make it miss words
         import ctypes
         ctypes.windll.kernel32.SetPriorityClass(ctypes.c_void_p(-1),0x8000)
+    def wake():
+        global talking
+        talking=0        # the page stops speaking
+        state["listen"]=True
     def cancel(why):
         state["listen"]=False
         log("ignored:",why)
     while True:
         try:
-            ears.listen(ears_module.mic(log,mic_name()),lambda:state.update(listen=True),
-                lambda q:threading.Thread(target=answer,args=(q,True),daemon=True).start(),cancel,log,lambda on:state.update(hear=on))
+            ears.listen(ears_module.mic(log,mic_name()),wake,
+                lambda q:threading.Thread(target=answer,args=(q,True),daemon=True).start(),cancel,log,
+                lambda:state["a"] if time.time()<talking else None)
         except Exception as e:
-            state.update(listen=False,hear=False)
+            state["listen"]=False
             log("listening failed:",type(e).__name__,e)
             time.sleep(10)
 
@@ -621,7 +642,11 @@ if __name__=="__main__":
     elif len(a)==2 and a[0]=="login":
         login(a[1])
     elif (len(a)==2 and a[0]=="run") or (len(a)==3 and a[0]=="ask"):
-        hub=socket.gethostbyname(a[1])
+        while not (hub:=find(a[1])):
+            log("can't find the Hub, retrying:",ascii(a[1]))
+            if a[0]=="ask":
+                sys.exit("Can't find the Hub. Try its IP address.")
+            time.sleep(15)      # the network may not be up yet after signing in
         s=ThreadingHTTPServer(("0.0.0.0",PORT),H)
         threading.Thread(target=s.serve_forever,daemon=True).start()
         if a[0]=="run":
