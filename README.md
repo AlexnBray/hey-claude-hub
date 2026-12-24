@@ -2,7 +2,7 @@
 
 A Claude Code style dashboard for the Google Nest Hub. See your Claude limits, your PC and your GitHub from across the room.
 
-![Usage screen: session and weekly limits as bars](screenshot.png)
+![Usage screen: session and weekly limits as bars](screenshot-usage.png)
 
 | PC | GitHub |
 |---|---|
