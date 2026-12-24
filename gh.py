@@ -34,7 +34,7 @@ def year(user):
     return {"total":int(n[1].replace(",","")),"cur":cur,"best":best,"from":days[0][0],"days":lv}
 
 def commits(user):
-    s=get(f"https://api.github.com/search/commits?q=author:{user}&sort=author-date&order=desc&per_page=4")
+    s=get(f"https://api.github.com/search/commits?q=author:{user}&sort=author-date&order=desc&per_page=3")
     out=[]
     for c in json.loads(s)["items"]:
         r=c["repository"]["full_name"]

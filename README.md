@@ -1,14 +1,20 @@
-# nest-hub-claude-usage
+# Claude Hub
 
-Shows your Claude 5-hour and weekly limits on a Google Nest Hub, with two more screens you can swipe to:
+A Claude Code style dashboard for the Google Nest Hub. See your Claude limits, your PC and your GitHub from across the room.
 
-1. **Claude limits**
-2. **PC stats:** CPU, memory, disk C:, Wi-Fi and GPU, with 60-second graphs like Task Manager's
-3. **GitHub:** your contribution heatmap, streaks and latest public commits (optional)
+![Usage screen: session and weekly limits as bars](screenshot.png)
 
-It stays on the screen you pick until you swipe again.
+| PC | GitHub |
+|---|---|
+| ![PC screen: CPU, memory, disk, Wi-Fi and GPU graphs](screenshot-pc.png) | ![GitHub screen: heatmap, streaks and commits](screenshot-github.png) |
 
-![Dashboard with sample data](screenshot.png)
+*Screenshots use sample data.*
+
+- **Usage:** your 5-hour session and weekly limits, and when they reset
+- **PC:** CPU, memory, disk C:, Wi-Fi and GPU, with live 60-second graphs
+- **GitHub:** contribution heatmap, streaks and latest public commits (optional)
+
+Swipe between screens, or tap a tab. It stays where you leave it.
 
 No rooting or custom firmware. A Windows PC serves a small web page and casts it to the Hub.
 
@@ -60,11 +66,17 @@ To see the page without a Hub, run `python hub.py --github your-username` and op
 | Problem | Try |
 |---|---|
 | `scan` finds nothing, or ping says "General failure" | Turn off your VPN, or turn on its "Allow LAN connections" setting |
-| Hub is stuck on "DashCast force loading" | The Hub can't reach the PC. Check the firewall rule, and remove any inbound block rule for Python |
+| Hub is stuck on "DashCast" | The Hub can't reach the PC. Check the firewall rule. If Windows ever asked about Python, it may have added block rules, which win over the allow rule. Turn them off with the command below |
 | "Waiting for Claude Code" | Send a message in Claude Code. The limits should appear under the input box |
-| Swiping closes the page | Start in the middle. The Hub uses swipes from the screen edges itself |
+| Swiping closes the page | Start in the middle, or tap the tabs instead. The Hub uses swipes from the screen edges itself |
 | A PC stat shows `--` | Windows doesn't have that counter. GPU stats need Windows 10 or 11 and a recent driver |
 | "Updated" time is old | The hidden Claude Code session isn't running. Run `claude` in this folder and look for a prompt it could be stuck on |
+
+To turn off block rules for Python, in an **admin** PowerShell:
+
+```powershell
+Get-NetFirewallRule -DisplayName "python*.exe" | Where-Object {$_.Action -eq "Block"} | Disable-NetFirewallRule
+```
 
 ## Limitations
 
@@ -79,4 +91,4 @@ Not affiliated with Anthropic or Google.
 
 ## License
 
-MIT
+MIT. The font is [Cascadia Mono](https://github.com/microsoft/cascadia-code), under the SIL Open Font License in `font-license.txt`.
