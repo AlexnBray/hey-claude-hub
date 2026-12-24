@@ -1,7 +1,8 @@
 # Sets up the dashboard and starts it hidden at every login.
-# .\install.ps1 -Hub "Hub name or IP" [-From 7] [-To 23]
+# .\install.ps1 -Hub "Hub name or IP" [-GitHub username] [-From 7] [-To 23]
 param(
     [Parameter(Mandatory=$true)][string]$Hub,
+    [ValidatePattern("^[A-Za-z0-9-]*$")][string]$GitHub="",
     [ValidateRange(0,23)][int]$From=7,
     [ValidateRange(0,23)][int]$To=23
 )
@@ -32,13 +33,14 @@ $j|Add-Member statusLine @{type="command";command=$cmd} -Force
 $py=python -c "import sys;print(sys.executable)"
 $pw=$py -replace 'python\.exe$','pythonw.exe'
 if(!(Test-Path $pw)){throw "Can't find pythonw.exe next to $py"}
+$gh=if($GitHub){" --github $GitHub"}
 $ask="Schedule a recurring task called claude-hub-checkin: every 30 minutes from ${From}:00 to ${To}:30, reply with only the letter k. Do not use any tools when it runs."
 $vbs=Join-Path ([Environment]::GetFolderPath("Startup")) "claude-hub.vbs"
 @"
 WScript.Sleep 30000
 Set s=CreateObject("WScript.Shell")
 s.CurrentDirectory="$PSScriptRoot"
-s.Run """$pw"" ""$app"" ""$Hub""",0
+s.Run """$pw"" ""$app"" ""$Hub""$gh",0
 s.Run "cmd /c claude --model haiku --effort low ""$ask"" --allowedTools CronCreate",0
 "@ | Set-Content -Encoding Unicode $vbs
 
